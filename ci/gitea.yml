@@ -1,0 +1,49 @@
+# The workflow of the CI-only repository on gitea.psi.ch (copy it there as .gitea/workflows/verify.yml).
+# NOT TESTED YET. Started by hand; it holds no code of its own: rugnux comes from a release, the
+# rules from a tag of github.com/rugnux/dataset-verification, and the result is the job's artifact.
+#
+# The runner (label "verification") is on the machine with the data and needs, in its config.yaml:
+#   container.valid_volumes: the three paths below;  runner.timeout: 24h
+name: verify
+on:
+  workflow_dispatch:
+    inputs:
+      rugnux:
+        description: 'rugnux release tag, e.g. 1.0.2'
+        required: true
+      sets:
+        description: 'open, inhouse or heldout'
+        required: true
+        default: 'open'
+      harness:
+        description: 'tag or commit of dataset-verification'
+        required: true
+        default: 'main'
+concurrency:
+  group: verification          # one at a time: the times need the machine alone
+jobs:
+  verify:
+    runs-on: verification
+    timeout-minutes: 1440
+    container:
+      image: gitea.psi.ch/leonarski_f/jfjoch_rocky8:2609
+      options: --gpus all
+      volumes:
+        - /data/verification:/data:ro           # open/, inhouse/, heldout/
+        - /data/verification-cache:/cache       # files of the RCSB
+        - /opt/xtal:/opt/xtal:ro                # CCP4
+    steps:
+      - name: Verify
+        shell: bash
+        run: |
+          git clone https://github.com/rugnux/dataset-verification && git -C dataset-verification checkout ${{ inputs.harness }}
+          python3.12 -m venv venv && venv/bin/pip install -q -r dataset-verification/requirements.txt
+          source /opt/xtal/ccp4-9/bin/ccp4.setup-sh
+          PYTHON=venv/bin/python CACHE=/cache dataset-verification/verify.sh \
+              ${{ inputs.rugnux }} ${{ inputs.sets }} /data/${{ inputs.sets }} result
+          rm -rf result/rugnux
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: ${{ inputs.sets }}-${{ inputs.rugnux }}
+          path: result
