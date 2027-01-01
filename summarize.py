@@ -8,9 +8,11 @@ Hard: how many sets are right, of those the reference can judge. "as deposited":
 right in all three against the row's own reference alone, without the alternatives someone added. A set that crashed or timed out
 is wrong, so a version cannot look better by not finishing.
 Soft: the resolution and R-free, as the median of (ours - reference) with the number of sets in
-brackets; and these two, R1 and the anomalous peak against the first run given, which needs no
-reference, as the number of sets on which this run is better / the same / worse. Both are over
-the sets that have the numbers in every run given, so all runs are compared on the same sets.
+brackets; and these two, the completeness, R1 and the anomalous peak against the first run
+given, which needs no reference, as the number of sets on which this run is better / the same /
+worse. Any difference counts, however small: the three numbers say which way the sets moved,
+not how far. Both are over the sets that have the numbers in every run given, so all runs are
+compared on the same sets.
 "hand" is the number of sets written with I(+) and I(-) exchanged.
 Performance: the time of the sets every run has, together.
 """
@@ -46,16 +48,16 @@ def main():
         return f"{sum(x > 0 for x in d)} / {sum(x == 0 for x in d)} / {sum(x < 0 for x in d)}"
 
     print("| run | sets | lattice | point group | space group | undetermined | as deposited | hand inverted | d_min - reference "
-          "| R-free - reference | d_min | R-free | R1 | anomalous peak | hours |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+          "| R-free - reference | d_min | completeness | R-free | R1 | anomalous peak | hours |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for name, run in zip(names, rows):
         print(f"| {name} | {len(run)} | {count(run, 'lattice')} | {count(run, 'point_group')} | {count(run, 'space_group')} "
               f"| {count(run, 'space_group', 'undetermined').split()[0]} | {count(run, 'as_deposited')} | {sum(x['hand'] == 'inverted' for x in run.values())} "
               f"| {to_reference(run, 'd_min', 'd_min_ref')} | {to_reference(run, 'rfree', 'rfree_ref')} "
-              f"| {to_first(run, 'd_min')} | {to_first(run, 'rfree')} | {to_first(run, 'r1')} | {to_first(run, 'anomalous_peak', +1)} "
+              f"| {to_first(run, 'd_min')} | {to_first(run, 'completeness', +1)} | {to_first(run, 'rfree')} | {to_first(run, 'r1')} | {to_first(run, 'anomalous_peak', +1)} "
               f"| {sum(number(run[i]['seconds']) for i in common) / 3600:.2f} |")
 
-    print("\nd_min, R-free, R1, anomalous peak: sets better / the same / worse than in the first run.")
+    print("\nd_min, completeness, R-free, R1, anomalous peak: sets better / the same / worse than in the first run.")
 
     def hard(run, i):
         if i not in run:

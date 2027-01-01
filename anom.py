@@ -26,6 +26,7 @@ import concurrent.futures
 import json
 import os
 import resource
+import subprocess
 
 import gemmi
 import numpy as np
@@ -87,6 +88,8 @@ def one(set_dir, pdb, d_min_ref, cache):
     resource.setrlimit(resource.RLIMIT_AS, (MEMORY_GB << 30, MEMORY_GB << 30))
     try:
         result = check(os.path.join(set_dir, "p.mtz"), pdb, d_min_ref, cache)
+    except subprocess.CalledProcessError:      # a download failed: no anom.json, so the next call tries again
+        return False
     except Exception as ex:
         result = {"error": f"{type(ex).__name__}: {ex}"}
     with open(os.path.join(set_dir, "anom.json"), "w") as f:

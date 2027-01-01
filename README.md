@@ -12,13 +12,15 @@ not change in the same commit, and every rugnux version is judged by the same ru
 |---|---|---|
 | Hard | `lattice`, `point_group`, `space_group` | `right` or `wrong`; the space group can also be `undetermined` |
 | Soft | `d_min` against `d_min_ref` | resolution of the merged data against the reference |
-| Soft | `rfree` against `rfree_ref` | R-free of the deposited model against rugnux's data and against the deposited data |
+| Soft | `completeness` | the part of the reflections down to `d_min_ref` that rugnux's data hold; no reference. To be read beside R-free |
+| Soft | `rfree` against `rfree_ref` | R-free of the deposited model against rugnux's data and against the deposited data. `no_reference`: why a row has no `rfree_ref`; its `rfree` is then on rugnux's own free set |
 | Soft | `anomalous_peak` | height of the anomalous difference map at the model's heavy atoms; no reference |
 | Soft | `r1` | small molecules: R1 of the published structure against rugnux's data; no reference |
 | Performance | `seconds` | time of the rugnux run |
 
 There is no single verdict. The exact rules are the first lines of each script. A soft number
-without a reference compares one rugnux version with another (`summarize.py`: "- first run").
+without a reference compares one rugnux version with another (`summarize.py`: the sets better /
+the same / worse than in the first run given).
 
 ## The steps
 
@@ -35,7 +37,7 @@ step 2 are independent of each other; each gives numbers and no verdict.
 | 4 | `summarize.py` | one line per run; the sets on which runs differ | a table |
 
 ```
-pip install -r requirements.txt          # gemmi, numpy; rfree.py needs refmac5 and ctruncate (CCP4)
+pip install -r requirements.txt          # gemmi, numpy; rfree.py needs refmac5 and ctruncate (CCP4), and curl
 ./run.py sets/open.json --rugnux /path/to/rugnux --data /data/open --out RUN
 ./rfree.py RUN --cache cache
 ./anom.py RUN --cache cache
@@ -46,6 +48,9 @@ pip install -r requirements.txt          # gemmi, numpy; rfree.py needs refmac5 
 
 `verify.sh RELEASE SETS DATA OUT` does all of them for a rugnux release. `ci/gitea.yml` (a job
 started by hand on gitea.psi.ch) and `ci/ra.sbatch` (Slurm) both call it.
+
+gemmi is held at one version in `requirements.txt`: its table of space groups and its cell
+reduction are part of the rules.
 
 The rugnux command is `rugnux -o p --no-export-unmerged <inputs>`: no cell, no space group, no
 resolution limit, no model. rugnux has to find everything itself.
@@ -63,6 +68,9 @@ one rugnux version after the other.
 
 All lists have one format and one set of rules. The held-out sets differ in one thing: they are
 not used while rugnux is developed. Nobody tunes rugnux on them, and they are run rarely.
+The held-out list shares no PDB entry and no image file with the other two. It is not independent
+of `open` by protein or by crystal form: about a tenth of its sets have the space group and the
+cell (edges to 2 Å) of a set of `open`, and some are further structures of a protein `open` has.
 
 One row per set:
 
@@ -77,27 +85,26 @@ One row per set:
 | `also` | further references that count as right, each with `sg`, `cell` or both; `note` says why |
 | `point_group_only` | the reference (XDS) did not test screw axes: the space group is not judged |
 
-To add a set: put the data in place, add one row, run that set (`run.py --only <id>`), and open
-a pull request with the row alone.
+To add a set: put the data in place, add one row, run that set (`run.py --only <id>`; into an
+existing run too, with the rugnux binary of that run), and open a pull request with the row alone.
 
 ## Not done yet
 
-- Sets of several sweeps (wedges), stills, and runs with a model (molecular replacement,
-  refinement). Each will be a set list of its own; the old lists are in the history of this
-  repository.
+- Sets of several sweeps (wedges) beyond the three `_all` rows of `open`, stills, and runs with
+  a model (molecular replacement, refinement). Each will be a set list of its own.
 - `ci/gitea.yml` and `ci/ra.sbatch` have not run yet.
 
 ## Tests of the harness itself
 
-`python3 -m unittest discover tests` needs no data, no rugnux and no CCP4, and takes seconds.
+`python3 -m unittest discover tests` needs no data, no rugnux and no CCP4, and takes a quarter of a minute.
 GitHub runs it on every push and pull request (`.github/workflows/test.yml`).
 
 | Test | Checks |
 |---|---|
 | `test_evaluate.py` | the hard rules, on answers whose verdict is known |
 | `test_sets.py` | every row of the three lists: known keys, unique ids, a cell that fits its space group, and its own reference judged right |
-| `test_pipeline.py` | `run.py`, `evaluate.py` and `summarize.py` in a row, with a script in place of rugnux that writes an answer whose verdict is known |
-| `test_numbers.py` | `anom.py`: a positive peak at selenium atoms put into made-up data, the same peak negative with F(+) and F(-) exchanged. `r1.py`: R1 = 0 and the right B on intensities calculated from the structure |
+| `test_pipeline.py` | `run.py`, `evaluate.py` and `summarize.py` in a row, with a script in place of rugnux that writes an answer whose verdict is known; a run is not continued with another binary |
+| `test_numbers.py` | `anom.py`: a positive peak at selenium atoms put into made-up data, the same peak negative with F(+) and F(-) exchanged. `r1.py`: R1 = 0 and the right B on intensities calculated from the structure. A failed download leaves no result file |
 
 Not tested there: `rfree.py` beyond what `anom.py` and `r1.py` use of it (it needs REFMAC), the
 downloads, `verify.sh` beyond its syntax, and rugnux itself.

@@ -1,4 +1,4 @@
-{"about": "Public PDB depositions and a few published small-molecule sets, one rotation sweep each. Reference: the deposition.",
+{"about": "Public PDB depositions and a few published small-molecule sets, one rotation sweep each; the three `_all` rows give rugnux every sweep of a set at once. Reference: the deposition.",
  "sets": [
   {"id": "11if", "inputs": ["11if/BopeA_18500_a_B2-PEF_11if/data/PSL-1503_13949_master.h5"], "sg": "P 43", "cell": [51.14, 51.14, 71.92, 90.0, 90.0, 90.0], "dmin": 1.51, "pdb": "11if"},
   {"id": "36gk", "inputs": ["36gk/CLS-0074_5-3_36GK/data/CLS-0074_5-3_master.h5"], "sg": "I 2 2 2", "cell": [120.58, 189.49, 199.69, 90.0, 90.0, 90.0], "dmin": 2.28, "pdb": "36gk"},

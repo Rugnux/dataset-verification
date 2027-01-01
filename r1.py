@@ -26,14 +26,14 @@ There is no reference value. The number compares one rugnux version with another
 import argparse
 import json
 import os
-import urllib.request
+import subprocess
 
 import gemmi
 import numpy as np
 
-from rfree import basis_changes, reindexed
+from rfree import basis_changes, fetch, reindexed
 
-COD = "https://www.crystallography.net/cod/{}.cif"
+COD = "https://www.crystallography.net/cod/"
 
 
 def r1(st, hkl, i, wavelength):
@@ -84,10 +84,10 @@ def main():
             if "structure" in e:                    # a file of this repository
                 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), e["structure"])
             else:
-                path = os.path.join(a.cache, e["cod"] + ".cif")
-                if not os.path.exists(path):
-                    urllib.request.urlretrieve(COD.format(e["cod"]), path)
+                path = fetch(e["cod"] + ".cif", a.cache, COD)
             result = check(os.path.join(wd, "p.mtz"), path)
+        except subprocess.CalledProcessError:      # a download failed: no r1.json, so the next call tries again
+            continue
         except Exception as ex:
             result = {"error": f"{type(ex).__name__}: {ex}"}
         print(e["id"], result, flush=True)

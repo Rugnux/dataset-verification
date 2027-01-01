@@ -12,7 +12,8 @@ RUN/<id>/rfree.json with
 
 or with `error`, the reason why there are no numbers. Where the deposited data cannot be used
 (`no_reference` says why), `rfree` alone is given: rugnux's data on rugnux's own free set. It has
-no reference then, but it still compares one rugnux version with another.
+no reference then, but it still compares one rugnux version with another: the reason lies in the
+deposited files alone, so every version gets the same kind of number for a set.
 Both numbers are made the same way:
 
   * the model is taken as deposited and is never refined: REFMAC's rigid-body mode with zero
@@ -27,9 +28,9 @@ Both numbers are made the same way:
   * where only intensities were deposited, ctruncate (French and Wilson) makes the amplitudes.
 
 Needs refmac5 and ctruncate (CCP4) on the PATH, and files.rcsb.org for entries not yet in the
-cache. A finished rfree.json is not calculated again: after a network failure, delete the
-rfree.json files whose `no_reference` names a failed download. Adapted from tools/battery/model_check.py
-of the rugnux repository.
+cache. A finished rfree.json is not calculated again. A set whose model or structure factors
+could not be downloaded gets no rfree.json and is tried again by the next call. Adapted from
+tools/battery/model_check.py of the rugnux repository.
 """
 import argparse
 import concurrent.futures
@@ -51,11 +52,11 @@ CELL_TOL, ANGLE_TOL = 0.05, 3.0    # which lattices count as the model's; loose,
 MEMORY_GB = 32              # for one set: a damaged file must not take the machine
 
 
-def fetch(name, cache):
-    """A file of the RCSB, downloaded into the cache if it is not there."""
+def fetch(name, cache, site=None):
+    """A file of the RCSB (or of another site), downloaded into the cache if it is not there."""
     path = os.path.join(cache, name)
     if not os.path.exists(path):
-        subprocess.run(["curl", "-sfL", "--retry", "3", "-o", path + f".{os.getpid()}", RCSB + name], check=True)
+        subprocess.run(["curl", "-sfL", "--retry", "3", "-o", path + f".{os.getpid()}", (site or RCSB) + name], check=True)
         os.replace(path + f".{os.getpid()}", path)
     return path
 
@@ -80,7 +81,7 @@ UNIMODULAR = np.array([u for u in itertools.product((-1, 0, 1), repeat=9)
                        if round(np.linalg.det(np.reshape(u, (3, 3)))) == 1], float).reshape(-1, 3, 3)
 
 
-def basis_changes(cell_d, sg_d, cell_m, sg_m):
+def basis_changes(cell_d, sg_d, cell_m, sg_m, cell_tol=CELL_TOL, angle_tol=ANGLE_TOL):
     """Every T (hkl_model = hkl_data @ T) that carries the data's lattice onto the model's, one per
     distinct reindexing modulo the model's point group."""
     md, red_d = niggli(cell_d, sg_d)
@@ -88,10 +89,10 @@ def basis_changes(cell_d, sg_d, cell_m, sg_m):
     gd, gm = metric(red_d), metric(red_m)
     g = np.einsum("nji,jk,nkl->nil", UNIMODULAR, gd, UNIMODULAR)
     lengths, lm = np.sqrt(np.einsum("nii->ni", g)), np.sqrt(np.diag(gm))
-    ok = np.all(np.abs(lengths / lm - 1) < CELL_TOL, axis=1)
+    ok = np.all(np.abs(lengths / lm - 1) < cell_tol, axis=1)
     for i, j in ((1, 2), (0, 2), (0, 1)):
         angle = np.degrees(np.arccos(np.clip(g[:, i, j] / (lengths[:, i] * lengths[:, j]), -1, 1)))
-        ok &= np.abs(angle - np.degrees(np.arccos(gm[i, j] / (lm[i] * lm[j])))) < ANGLE_TOL
+        ok &= np.abs(angle - np.degrees(np.arccos(gm[i, j] / (lm[i] * lm[j])))) < angle_tol
     asu, ops = gemmi.ReciprocalAsu(sg_m), sg_m.operations()
     probe = np.array([[1, 2, 3], [3, 1, 7], [5, 11, 2]]) * 12
     found = {}
@@ -300,7 +301,7 @@ def refmac_rfree(wd, name, mtz, model, d_min, twin):
 # ---------------------------------------------------------------- one set
 
 def check(mtz_path, pdb, d_min_ref, cache, wd):
-    model_path = fetch(pdb + ".cif.gz", cache)
+    model_path, deposited_path = fetch(pdb + ".cif.gz", cache), fetch(pdb + "-sf.cif.gz", cache)
     st = read_model(model_path)
     if len(st) > 1 or st[0].count_atom_sites() > MAX_ATOMS:
         raise RuntimeError(f"the entry has several models or more than {MAX_ATOMS} atoms")
@@ -317,7 +318,7 @@ def check(mtz_path, pdb, d_min_ref, cache, wd):
     twin = any(gemmi.cif.as_string(op).replace(" ", "").lower() != "h,k,l" for op in operators)
     result = {"rfree": None, "rfree_ref": None, "d_min_used": round(d_min, 3), "twin": twin}
     try:
-        theirs = depositors_data(fetch(pdb + "-sf.cif.gz", cache), cell_m, sg_m, wd)
+        theirs = depositors_data(deposited_path, cell_m, sg_m, wd)
         _, ref = in_model_setting(theirs, fc_hkl, fc, cell_m, sg_m, d_lo, d_hi)
     except Exception as ex:
         # No usable deposited data: R-free of rugnux's data alone, on rugnux's own free set. The
@@ -339,6 +340,8 @@ def one(set_dir, pdb, d_min_ref, cache):
     with tempfile.TemporaryDirectory(dir=set_dir) as wd:
         try:
             result = check(os.path.join(set_dir, "p.mtz"), pdb, d_min_ref, cache, wd)
+        except subprocess.CalledProcessError:      # a download failed: no rfree.json, so the next call tries again
+            return False
         except Exception as ex:
             result = {"error": f"{type(ex).__name__}: {ex}"}
         for name in ("ours.log", "deposited.log"):       # REFMAC's logs are kept

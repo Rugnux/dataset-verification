@@ -11,12 +11,13 @@ import gemmi
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from evaluate import evaluate, hard
+from synthetic import write_mtz
 
 TETRAGONAL = [79.0, 79.0, 38.0, 90, 90, 90]          # lysozyme
 
 
 def levels(sg, cell, ref_sg, ref_cell, alternatives=()):
-    return hard(gemmi.SpaceGroup(sg), cell, gemmi.SpaceGroup(ref_sg), ref_cell, set(alternatives))
+    return hard(gemmi.SpaceGroup(sg), cell, gemmi.SpaceGroup(ref_sg), ref_cell, [gemmi.SpaceGroup(x) for x in alternatives])
 
 
 class Hard(unittest.TestCase):
@@ -34,7 +35,7 @@ class Hard(unittest.TestCase):
         self.assertEqual(levels("P 4 21 2", TETRAGONAL, "P 43 21 2", TETRAGONAL), ("right", "right", "wrong"))
 
     def test_missing_screw_offered_as_alternative_is_undetermined(self):
-        self.assertEqual(levels("P 4 21 2", TETRAGONAL, "P 43 21 2", TETRAGONAL, [96]), ("right", "right", "undetermined"))
+        self.assertEqual(levels("P 4 21 2", TETRAGONAL, "P 43 21 2", TETRAGONAL, ["P 41 21 2"]), ("right", "right", "undetermined"))
 
     def test_lower_point_group_is_wrong(self):
         self.assertEqual(levels("P 43", TETRAGONAL, "P 43 21 2", TETRAGONAL), ("right", "wrong", "wrong"))
@@ -73,8 +74,11 @@ class Hard(unittest.TestCase):
     def test_monoclinic_unique_axis_c_is_right(self):
         self.assertEqual(levels("P 1 1 21", [11.4, 11.5, 6.6, 90, 90, 96], "P 1 21 1", self.MONOCLINIC), ("right",) * 3)
 
-    def test_other_glide_setting_is_right(self):
-        self.assertEqual(levels("P 1 21/n 1", self.MONOCLINIC, "P 1 21/c 1", self.MONOCLINIC), ("right",) * 3)
+    def test_other_glide_setting_is_right(self):      # P 21/n in its own cell: c of the reference is its a + c
+        n = gemmi.UnitCell(*self.MONOCLINIC).changed_basis_forward(gemmi.SpaceGroup("P 1 21/n 1").basisop, True).parameters
+        self.assertEqual(levels("P 1 21/n 1", n, "P 1 21/c 1", self.MONOCLINIC), ("right",) * 3)
+        # in the reference's own cell the glide is along another direction: h0l is absent for other reflections
+        self.assertEqual(levels("P 1 21/n 1", self.MONOCLINIC, "P 1 21/c 1", self.MONOCLINIC), ("right", "right", "wrong"))
 
     def test_centre_of_symmetry_alone_is_not_judged(self):      # P c and P 2/c: the same Laue group and absences
         self.assertEqual(levels("P 1 c 1", self.MONOCLINIC, "P 1 2/c 1", self.MONOCLINIC), ("right",) * 3)
@@ -90,14 +94,49 @@ class Hard(unittest.TestCase):
     def test_screw_on_the_wrong_axis_is_wrong(self):      # no screw along 70 A in the reference, along 60 A in the answer
         self.assertEqual(levels("P 21 21 2", [50.0, 70.0, 60.0, 90, 90, 90], "P 21 21 2", self.ORTHORHOMBIC), ("right", "right", "wrong"))
         self.assertEqual(levels("P 2 21 21", self.ORTHORHOMBIC, "P 21 21 2", self.ORTHORHOMBIC), ("right", "right", "wrong"))
-        self.assertEqual(levels("P 2 2 21", [70.0, 50.0, 60.0, 90, 90, 90], "P 2 2 21", self.ORTHORHOMBIC, [17]), ("right", "right", "undetermined"))
+        # the alternatives are in the answer's axes: the screw along its a (70 A) is the reference's, its own group is not
+        self.assertEqual(levels("P 2 2 21", [70.0, 50.0, 60.0, 90, 90, 90], "P 2 2 21", self.ORTHORHOMBIC, ["P 21 2 2"]), ("right", "right", "undetermined"))
+        self.assertEqual(levels("P 2 2 21", [70.0, 50.0, 60.0, 90, 90, 90], "P 2 2 21", self.ORTHORHOMBIC, ["P 2 2 21", "P 2 21 2"]), ("right", "right", "wrong"))
 
     def test_two_folds_on_the_other_axes_is_a_wrong_point_group(self):      # 321 and 312 merge different reflections
-        self.assertEqual(levels("P 3 2 1", self.TRIGONAL, "P 3 1 2", self.TRIGONAL, [149]), ("right", "wrong", "wrong"))
+        self.assertEqual(levels("P 3 2 1", self.TRIGONAL, "P 3 1 2", self.TRIGONAL, ["P 3 1 2"]), ("right", "wrong", "wrong"))
 
     def test_missed_glide_is_a_wrong_space_group_only(self):      # P 21 for P 21/c: the Laue group is right
         self.assertEqual(levels("P 1 21 1", self.MONOCLINIC, "P 1 21/c 1", self.MONOCLINIC), ("right", "right", "wrong"))
-        self.assertEqual(levels("P 1 21 1", self.MONOCLINIC, "P 1 21/c 1", self.MONOCLINIC, [14]), ("right", "right", "undetermined"))
+        self.assertEqual(levels("P 1 21 1", self.MONOCLINIC, "P 1 21/c 1", self.MONOCLINIC, ["P 1 21/c 1"]), ("right", "right", "undetermined"))
+
+    def test_two_fold_axis_on_another_edge_is_a_wrong_point_group(self):      # a monoclinic cell that is nearly orthorhombic
+        self.assertEqual(levels("P 1 21 1", [60, 50, 70, 90, 90.2, 90], "P 1 21 1", [50, 60, 70, 90, 90.2, 90]), ("right", "wrong", "wrong"))
+
+    def test_other_angles_is_another_lattice(self):      # the same edges and volume
+        self.assertEqual(levels("P 1 21 1", [60, 50, 70, 90, 100, 90], "P 1 21 1", [50, 60, 70, 90, 100, 90]), ("wrong",) * 3)
+        self.assertEqual(levels("P 1", [50, 60, 70, 80, 85, 75], "P 1", [50, 60, 70, 100, 95, 105]), ("wrong",) * 3)
+        self.assertEqual(levels("P 1 21 1", [50, 60, 70, 90, 103, 90], "P 1 21 1", [50, 60, 70, 90, 100, 90]), ("wrong",) * 3)
+
+    def test_edges_the_cell_cannot_tell_apart(self):      # a known limit: c is within 2 % of a, the four-fold may be along either
+        self.assertEqual(levels("P 43 21 2", [79, 79, 78.5, 90, 90, 90], "P 43 21 2", [79, 78.5, 79, 90, 90, 90]), ("right",) * 3)
+
+    def test_every_setting_is_the_reference_setting(self):      # all settings gemmi knows, each with its own cell
+        cells = {"triclinic": [50, 60, 70, 80, 85, 75], "monoclinic": [50, 60, 70, 90, 100, 90], "orthorhombic": [50, 60, 70, 90, 90, 90],
+                 "tetragonal": [50, 50, 70, 90, 90, 90], "trigonal": [50, 50, 70, 90, 90, 120], "hexagonal": [50, 50, 70, 90, 90, 120],
+                 "cubic": [50, 50, 50, 90, 90, 90]}
+        for sg in gemmi.spacegroup_table():
+            ref = gemmi.get_spacegroup_reference_setting(sg.number)
+            cell = gemmi.UnitCell(*cells[ref.crystal_system_str()])
+            with self.subTest(setting=sg.xhm()):
+                self.assertEqual(hard(sg, cell.changed_basis_forward(sg.basisop, True).parameters, ref, cell.parameters, []), ("right",) * 3)
+
+
+class Completeness(unittest.TestCase):
+    def test_half_of_the_reflections(self):
+        hkl = gemmi.make_miller_array(gemmi.UnitCell(*TETRAGONAL), gemmi.SpaceGroup("P 43 21 2"), 3.0)
+        with tempfile.TemporaryDirectory() as wd:
+            with open(os.path.join(wd, "done.json"), "w") as f:
+                json.dump({"exit_code": 0, "seconds": 1.0}, f)
+            write_mtz(os.path.join(wd, "p.mtz"), "P 43 21 2", TETRAGONAL, hkl,       # every second one has no intensity
+                      {"IMEAN": ("J", [5, float("nan")] * (len(hkl) // 2)), "SIGIMEAN": ("Q", [1] * len(hkl))})
+            row = evaluate({"id": "half", "inputs": [], "sg": "P 43 21 2", "cell": TETRAGONAL, "dmin": 3.0}, wd)
+        self.assertEqual(row["completeness"], 0.5)
 
 
 class Control(unittest.TestCase):      # a row without "sg"

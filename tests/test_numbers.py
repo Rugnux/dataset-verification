@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 import gemmi
 import numpy as np
@@ -13,6 +14,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 import anom
 import r1
+import rfree
 from synthetic import write_mtz
 
 
@@ -58,6 +60,15 @@ class Anomalous(unittest.TestCase):
                 peak.append(result["anomalous_peak"])
         self.assertGreater(peak[0], 10)              # the selenium atoms stand far out of the map
         self.assertEqual(peak[1], -peak[0])          # F(+) and F(-) exchanged: the same peak, negative
+
+
+class Download(unittest.TestCase):
+    def test_a_failed_download_is_not_a_result(self):
+        with tempfile.TemporaryDirectory() as wd, unittest.mock.patch.object(rfree, "RCSB", "file:///nowhere/"):
+            open(os.path.join(wd, "synt.cif.gz"), "w").close()      # the model is in the cache, the deposited data are not
+            self.assertFalse(rfree.one(wd, "synt", None, wd))
+            self.assertFalse(anom.one(wd, "none", None, wd))
+            self.assertEqual(os.listdir(wd), ["synt.cif.gz"])        # no rfree.json, no anom.json: the next call tries again
 
 
 class R1(unittest.TestCase):

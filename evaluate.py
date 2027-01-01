@@ -4,17 +4,19 @@
 
   evaluate.py RUN
 
-Hard (right or wrong; all three wrong where rugnux did not end with exit code 0 and a p.mtz):
-  lattice       the reduced primitive cell of p.mtz is the reference's:
-                volume within 5 %, each edge within 2 %
-  point_group   the lattice is right and the Laue symmetry of p.mtz, in its orientation, is the
-                reference's (so P 3 2 1 for P 3 1 2 is wrong)
-  space_group   the point group is right and merged intensities cannot tell the space group of
-                p.mtz from the reference's: the same Laue symmetry and the same systematic
-                absences (so the two hands of a screw axis count as one). For an orthorhombic
-                reference the screw axes must also lie along the same cell edges.
-                "undetermined": not so, but rugnux's report names the reference's group as an
-                alternative. Empty where the reference gives the point group only.
+Hard (right or wrong; all three wrong where rugnux did not end with exit code 0 and a p.mtz that
+holds a space group and intensities):
+  lattice       some change of axes carries the cell of p.mtz onto the reference's: as reduced
+                primitive cells, each edge within 2 %, each angle within 2 degrees
+  point_group   under one such change of axes the Laue symmetry of p.mtz is the reference's (so
+                P 3 2 1 for P 3 1 2 is wrong, and so is a two-fold axis along another cell edge)
+  space_group   under one such change also the systematic absences are the reference's: merged
+                intensities cannot tell the two apart (so the two hands of a screw axis count as
+                one; a screw axis or a glide plane along another cell edge does not).
+                "undetermined": not so, but it is so for a group that rugnux's report names
+                as an alternative. Empty where the reference gives the point group only.
+  Where the cells cannot tell two axes apart (edges within 2 %, a lattice within 2 degrees of a
+  more symmetric one), the change of axes that agrees with the reference counts.
   A row's "also" lists further references; the best answer counts.
   as_deposited  "right" when all three are right against the row's own reference alone, without
                 "also"; else "wrong". A list nobody has looked through (the held-out one) has no
@@ -22,7 +24,11 @@ Hard (right or wrong; all three wrong where rugnux did not end with exit code 0 
   A row without "sg" is a control with no crystal: lattice is right when no p.mtz was written.
 Soft (numbers):
   d_min, d_min_ref          resolution of p.mtz and of the reference
+  completeness              the part of the reflections of p.mtz's own cell and space group down
+                            to d_min_ref that have an intensity; no reference. It is there to be
+                            read beside R-free: data that leave reflections out can fit better.
   rfree, rfree_ref          from rfree.py, where it was run
+  no_reference              why there is no rfree_ref; rfree is then on rugnux's own free set
   r1                        from r1.py (small molecules), where it was run; no reference
   anomalous_peak            from anom.py, where it was run; no reference
   hand                      "inverted" where that peak is negative beyond its noise (peak x
@@ -38,6 +44,9 @@ import sys
 import gemmi
 import numpy as np
 
+from rfree import basis_changes
+
+EDGE_TOL, ANGLE_TOL = 0.02, 2.0
 HKL = [(h, k, l) for h in range(-7, 8) for k in range(-7, 8) for l in range(-7, 8)]
 
 
@@ -47,72 +56,66 @@ def shows(ops):
     return frozenset(rot), tuple(ops.is_systematically_absent(h) for h in HKL)
 
 
-SHOWN_BY = {}      # space-group number -> what each of its settings shows
-for _sg in gemmi.spacegroup_table():
-    SHOWN_BY.setdefault(_sg.number, set()).add(shows(_sg.operations()))
-
-
-def reduced(cell, sg):
-    gv = gemmi.GruberVector(gemmi.UnitCell(*cell), sg)
-    gv.niggli_reduce()
-    return gemmi.UnitCell(*gv.cell_parameters())
-
-
-AXES = [gemmi.Op(x) for x in ("x,y,z", "y,z,x", "z,x,y", "y,x,-z", "x,z,-y", "z,y,-x")]
-
-
-def same_axes(sg, cell, ref_sg, ref_cell):
-    """Orthorhombic: the answer, with its axes in some order, is the reference edge by edge."""
-    for op in AXES:
-        ops = sg.operations()
-        ops.change_basis_forward(op)
-        edges = gemmi.UnitCell(*cell).changed_basis_forward(op, False).parameters[:3]
-        if shows(ops) == shows(ref_sg.operations()) and all(abs(x / y - 1) < 0.02 for x, y in zip(edges, ref_cell)):
-            return True
-    return False
+def shown(sg, changes):
+    """What the group sg shows in the reference's axes, for every change of axes."""
+    seen = []
+    for t in changes:
+        ops, to_ref = sg.operations(), gemmi.Op()
+        to_ref.rot = np.round(np.linalg.inv(t) * gemmi.Op.DEN).astype(int).tolist()
+        ops.change_basis_forward(to_ref)
+        seen.append(shows(ops))
+    return seen
 
 
 def hard(sg, cell, ref_sg, ref_cell, alternatives):
     """(lattice, point_group, space_group) of the answer sg, cell against one reference."""
-    a, b = reduced(cell, sg), reduced(ref_cell, ref_sg)
-    edges = zip(sorted(a.parameters[:3]), sorted(b.parameters[:3]))
-    if not (0.95 < a.volume / b.volume < 1.05 and all(abs(x / y - 1) < 0.02 for x, y in edges)):
+    changes = basis_changes(gemmi.UnitCell(*cell), sg, gemmi.UnitCell(*ref_cell), ref_sg, EDGE_TOL, ANGLE_TOL)
+    if not changes:
         return "wrong", "wrong", "wrong"
-    mine, orthorhombic = shows(sg.operations()), ref_sg.crystal_system() == gemmi.CrystalSystem.Orthorhombic
-    if mine in SHOWN_BY[ref_sg.number] and (not orthorhombic or same_axes(sg, cell, ref_sg, ref_cell)):
+    ref, seen = shows(ref_sg.operations()), shown(sg, changes)
+    if ref in seen:
         return "right", "right", "right"
-    if mine[0] not in {laue for laue, _ in SHOWN_BY[ref_sg.number]}:
+    if ref[0] not in {laue for laue, _ in seen}:
         return "right", "wrong", "wrong"
-    return "right", "right", "undetermined" if ref_sg.number in alternatives else "wrong"
+    return "right", "right", "undetermined" if any(ref in shown(x, changes) for x in alternatives) else "wrong"
 
 
 def report_alternatives(path):
-    """The numbers of the space groups rugnux's report offers as alternatives."""
+    """The space groups rugnux's report offers as alternatives, in the axes of p.mtz."""
     names = []
     if os.path.exists(path):
         for line in open(path, errors="replace"):
             if line.startswith("SPACE_GROUP_ALTERNATIVES="):
                 names = line.split("=")[1].split("|")
-    found = [gemmi.find_spacegroup_by_name(n.strip()) for n in names]
-    return {sg.number for sg in found if sg}
+    return [sg for sg in map(gemmi.find_spacegroup_by_name, map(str.strip, names)) if sg]
 
 
 def evaluate(e, wd):
     done = json.load(open(os.path.join(wd, "done.json")))
     row = {"id": e["id"], "exit_code": done["exit_code"], "lattice": "wrong", "point_group": "wrong",
-           "space_group": "wrong", "as_deposited": "wrong", "sg": None, "sg_ref": e.get("sg"), "d_min": None, "d_min_ref": e.get("dmin"),
-           "rfree": None, "rfree_ref": None, "r1": None, "anomalous_peak": None, "hand": None, "seconds": done["seconds"]}
+           "space_group": "wrong", "as_deposited": "wrong", "sg": None, "sg_ref": e.get("sg"), "d_min": None, "d_min_ref": e.get("dmin"), "completeness": None,
+           "rfree": None, "rfree_ref": None, "no_reference": None, "r1": None, "anomalous_peak": None, "hand": None, "seconds": done["seconds"]}
     mtz = os.path.join(wd, "p.mtz")
     have = done["exit_code"] == 0 and os.path.exists(mtz)
     if "sg" not in e:                      # a control with no crystal
         ended = done["exit_code"] is not None and done["exit_code"] >= 0
         return dict(row, lattice="right" if ended and not os.path.exists(mtz) else "wrong",
                     point_group=None, space_group=None, as_deposited=None)
+    if e.get("point_group_only"):          # not judged, whatever rugnux did
+        row["space_group"] = None
     if not have:
         return row
-    mtz = gemmi.read_mtz_file(mtz)
-    i, sig = (np.array(mtz.column_with_label(c)) for c in ("IMEAN", "SIGIMEAN"))
-    row["sg"], row["d_min"] = mtz.spacegroup.hm, round(float(mtz.make_d_array()[np.isfinite(i) & (sig > 0)].min()), 3)
+    try:
+        mtz = gemmi.read_mtz_file(mtz)
+        i, sig = (np.array(mtz.column_with_label(c)) for c in ("IMEAN", "SIGIMEAN"))
+        d = mtz.make_d_array()[np.isfinite(i) & (sig > 0)]
+        row["sg"], row["d_min"] = mtz.spacegroup.hm, round(float(d.min()), 3)
+        if e.get("dmin"):
+            possible = len(gemmi.make_miller_array(mtz.cell, mtz.spacegroup, e["dmin"]))
+            row["completeness"] = round(float(np.sum(d >= e["dmin"]) / possible), 3)
+    except Exception as ex:                # a p.mtz without a space group or an intensity is no answer: wrong, as without a p.mtz
+        print(f"{e['id']}: p.mtz cannot be used ({type(ex).__name__}: {ex})")
+        return row
     alternatives = report_alternatives(os.path.join(wd, "p_report.txt"))
     order = ["wrong", "undetermined", "right"]
     best = max((hard(mtz.spacegroup, mtz.cell.parameters, gemmi.SpaceGroup(r.get("sg", e["sg"])),

@@ -38,7 +38,7 @@ class Sets(unittest.TestCase):
                         sg, cell = gemmi.SpaceGroup(ref.get("sg", e["sg"])), ref.get("cell", e["cell"])
                         if "cell" in ref:              # an "also" without a cell borrows the row's
                             self.assertTrue(gemmi.UnitCell(*cell).is_compatible_with_spacegroup(sg))
-                        self.assertEqual(hard(sg, cell, sg, cell, set()), ("right",) * 3)
+                        self.assertEqual(hard(sg, cell, sg, cell, []), ("right",) * 3)
 
 
 if __name__ == "__main__":
