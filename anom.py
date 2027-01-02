@@ -28,7 +28,7 @@ import os
 import resource
 import subprocess
 
-import gemmi
+from servalcat import gemmi
 import numpy as np
 
 from rfree import MAX_ATOMS, MEMORY_GB, fcalc, fetch, hkl_key, in_model_setting, read_model

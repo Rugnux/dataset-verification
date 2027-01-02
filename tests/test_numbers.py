@@ -7,7 +7,7 @@ import tempfile
 import unittest
 import unittest.mock
 
-import gemmi
+from servalcat import gemmi
 import numpy as np
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -22,7 +22,7 @@ def model(carbons):
     """Two selenium atoms, and forty carbon atoms if wanted, at made-up places in a made-up cell."""
     st = gemmi.Structure()
     st.cell, st.spacegroup_hm = gemmi.UnitCell(30, 40, 50, 90, 90, 90), "P 21 21 21"
-    st.add_model(gemmi.Model("1"))
+    st.add_model(gemmi.Model(1))
     st[0].add_chain(gemmi.Chain("A"))
     st[0][0].add_residue(gemmi.Residue())
     places = np.random.default_rng(1).uniform(0, 30, (42, 3))

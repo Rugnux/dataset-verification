@@ -41,7 +41,7 @@ import json
 import os
 import sys
 
-import gemmi
+from servalcat import gemmi
 import numpy as np
 
 from rfree import basis_changes

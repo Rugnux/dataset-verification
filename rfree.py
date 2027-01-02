@@ -48,7 +48,7 @@ import subprocess
 import sys
 import tempfile
 
-import gemmi
+from servalcat import gemmi
 import numpy as np
 
 RCSB = "https://files.rcsb.org/download/"
@@ -288,7 +288,7 @@ def depositors_data(path, cell_m, sg_m, wd):
 
 def servalcat_rfree(wd, name, mtz, model, d_min, twin):
     """R-free of the model as it is, and the twin fractions (None without `twin`): svr.py, in a
-    process of its own because Servalcat's gemmi and ours cannot share one."""
+    process of its own, whose output is the log and which the time limit can end."""
     with open(os.path.join(wd, name + ".log"), "w") as log:
         subprocess.run([sys.executable, os.path.join(HERE, "svr.py"), mtz, model, f"{d_min:.3f}"] + ["twin"] * twin,
                        stdout=log, stderr=log, cwd=wd, timeout=3600)

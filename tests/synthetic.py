@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """A merged MTZ as rugnux writes it, with made-up content."""
-import gemmi
+from servalcat import gemmi
 import numpy as np
 
 

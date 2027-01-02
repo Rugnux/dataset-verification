@@ -1,3 +1,2 @@
-gemmi==0.7.5
 numpy
 servalcat==0.5.0

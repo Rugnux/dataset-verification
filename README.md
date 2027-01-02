@@ -37,7 +37,7 @@ step 2 are independent of each other; each gives numbers and no verdict.
 | 4 | `summarize.py` | one line per run; the sets on which runs differ | a table |
 
 ```
-pip install -r requirements.txt          # gemmi, numpy, servalcat; the scripts also need curl. No CCP4
+pip install -r requirements.txt          # numpy and servalcat, which brings gemmi; the scripts also need curl. No CCP4
 ./run.py sets/open.json --rugnux /path/to/rugnux --data /data/open --out RUN
 ./rfree.py RUN --cache cache
 ./anom.py RUN --cache cache
@@ -49,10 +49,13 @@ pip install -r requirements.txt          # gemmi, numpy, servalcat; the scripts 
 `verify.sh RELEASE SETS DATA OUT` does all of them for a rugnux release. `ci/gitea.yml` (a job
 started by hand on gitea.psi.ch) and `ci/ra.sbatch` (Slurm) both call it.
 
-gemmi is held at one version in `requirements.txt`: its table of space groups and its cell
-reduction are part of the rules. Servalcat is held at one version too: `svr.py` uses its internal
-functions, and the R-factors are its numbers. It brings a gemmi of its own, which is why `rfree.py`
-starts it in a process of its own, with the python that runs `rfree.py`.
+The scripts take gemmi from Servalcat (`from servalcat import gemmi`), so there is one gemmi and
+`requirements.txt` holds one version: that of Servalcat. Its gemmi is part of the rules (the table
+of space groups, the cell reduction), and `svr.py` uses Servalcat's internal functions. Servalcat
+0.5.0 carries a development snapshot of gemmi, commit `edac9cd3` ("0.7.6-dev"). Before moving to
+another Servalcat version, run `evaluate.py` and `summarize.py` with both versions on a finished
+open and a finished inhouse run: `results.csv` and the summary must be identical (as they were
+between gemmi 0.7.5 and this one), and so must `rfree.json` of the open run.
 
 R-free values of runs made with REFMAC (this repository before Servalcat) are not comparable with
 runs made with Servalcat: over the open sets the values are lower by 0.006 in the median, mostly
@@ -117,8 +120,8 @@ Not tested there: the downloads, `verify.sh` beyond its syntax, and rugnux itsel
 
 Licence: Apache-2.0 (`LICENSE`), so that anyone can use it. `rfree.py` was adapted from
 `tools/battery/model_check.py` of the rugnux repository by its authors, who give it under this licence here.
-[Servalcat](https://github.com/keitaroyam/servalcat) (MPL-2.0) is run as a program and imported by `svr.py` in a process
-of its own; no code of it is here.
+[Servalcat](https://github.com/keitaroyam/servalcat) (MPL-2.0) and the gemmi in it (MPL-2.0) are
+imported, and Servalcat is also run as a program; no code of them is here.
 
 `sets/structures/onitroaniline.cif` is the supplementary CIF of M. Lutz and L. Kroon-Batenburg,
 "Accurate intensity integration in the twinned γ-form of o-nitroaniline" (2022), IUCrData 7,

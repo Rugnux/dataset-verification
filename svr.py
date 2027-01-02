@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""R-work and R-free of a model as it is, with Servalcat. rfree.py runs this in a process of its own.
+"""R-work and R-free of a model as it is, with Servalcat. rfree.py runs this in a process of its own,
+so that its output is the log of the set and a calculation that hangs or fails ends alone.
 
   svr.py HKLIN MODEL D_MIN [twin]
 
@@ -18,14 +19,10 @@ use, and with one difference: Servalcat's functions keep the overall B from goin
 at which the smallest B of the model reaches 0.1. Data that fall off more slowly than the model
 are then scaled wrongly, and not alike for two data sets, so the bound is taken off here. That
 needs Servalcat's internal functions; its version is therefore held at one in requirements.txt.
-
-Servalcat brings a gemmi of its own that cannot share a process with the gemmi of the harness,
-hence the separate process: servalcat is imported first here, and nothing else imports gemmi.
 """
 import json
 import sys
 
-import servalcat                       # first: it brings its own gemmi
 from servalcat import utils
 from servalcat.xtal import french_wilson, sigmaa
 from servalcat.xtal.twin import estimate_twin_fractions_from_model, find_twin_domains_from_data

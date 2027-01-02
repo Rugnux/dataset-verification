@@ -28,7 +28,7 @@ import json
 import os
 import subprocess
 
-import gemmi
+from servalcat import gemmi
 import numpy as np
 
 from rfree import basis_changes, fetch, reindexed
