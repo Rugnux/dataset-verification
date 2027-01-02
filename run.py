@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Step 1: run rugnux on every set of a set list, one after the other.
 
   run.py SETS.json --rugnux BIN --data DIR --out RUN [--only id,id] [--timeout S]

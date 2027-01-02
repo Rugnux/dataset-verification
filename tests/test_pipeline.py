@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """run.py, evaluate.py and summarize.py in a row, on answers whose verdict is known.
 
 In place of rugnux there is a script that takes its "image" for the answer: it copies a merged

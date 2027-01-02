@@ -1,4 +1,4 @@
-# The tests of the harness itself, on every push and pull request. No rugnux, no data, no CCP4.
+# The tests of the harness itself, on every push and pull request. No rugnux, no data.
 name: test
 on: [push, pull_request]
 permissions:

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Every row of the set lists is one the scripts can use, and its own reference is judged right."""
 import json
 import os

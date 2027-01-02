@@ -30,14 +30,14 @@ step 2 are independent of each other; each gives numbers and no verdict.
 | Step | Script | Does | Writes |
 |---|---|---|---|
 | 1 | `run.py` | runs rugnux on every set, the same command for all | `<id>/p.mtz`, logs, `done.json` |
-| 2 | `rfree.py` | R-free of the deposited model with REFMAC, zero cycles, the depositors' free set | `<id>/rfree.json` |
+| 2 | `rfree.py` | R-free of the deposited model, not refined, with Servalcat (`svr.py`), the depositors' free set | `<id>/rfree.json` |
 | 2 | `anom.py` | anomalous difference map at the deposited model's heavy atoms | `<id>/anom.json` |
 | 2 | `r1.py` | small molecules: R1 of the published structure, not refined | `<id>/r1.json` |
 | 3 | `evaluate.py` | compares with the reference, collects the numbers | `results.csv` |
 | 4 | `summarize.py` | one line per run; the sets on which runs differ | a table |
 
 ```
-pip install -r requirements.txt          # gemmi, numpy; rfree.py needs refmac5 and ctruncate (CCP4), and curl
+pip install -r requirements.txt          # gemmi, numpy, servalcat; the scripts also need curl. No CCP4
 ./run.py sets/open.json --rugnux /path/to/rugnux --data /data/open --out RUN
 ./rfree.py RUN --cache cache
 ./anom.py RUN --cache cache
@@ -50,7 +50,14 @@ pip install -r requirements.txt          # gemmi, numpy; rfree.py needs refmac5 
 started by hand on gitea.psi.ch) and `ci/ra.sbatch` (Slurm) both call it.
 
 gemmi is held at one version in `requirements.txt`: its table of space groups and its cell
-reduction are part of the rules.
+reduction are part of the rules. Servalcat is held at one version too: `svr.py` uses its internal
+functions, and the R-factors are its numbers. It brings a gemmi of its own, which is why `rfree.py`
+starts it in a process of its own, with the python that runs `rfree.py`.
+
+R-free values of runs made with REFMAC (this repository before Servalcat) are not comparable with
+runs made with Servalcat: over the open sets the values are lower by 0.006 in the median, mostly
+because the anisotropic B of the model are now used. What is judged is the difference to the
+reference, which the change moved by 0.000 in the median.
 
 The rugnux command is `rugnux -o p --no-export-unmerged <inputs>`: no cell, no space group, no
 resolution limit, no model. rugnux has to find everything itself.
@@ -96,7 +103,7 @@ existing run too, with the rugnux binary of that run), and open a pull request w
 
 ## Tests of the harness itself
 
-`python3 -m unittest discover tests` needs no data, no rugnux and no CCP4, and takes a quarter of a minute.
+`python3 -m unittest discover tests` needs no data and no rugnux, and takes half a minute.
 GitHub runs it on every push and pull request (`.github/workflows/test.yml`).
 
 | Test | Checks |
@@ -104,13 +111,14 @@ GitHub runs it on every push and pull request (`.github/workflows/test.yml`).
 | `test_evaluate.py` | the hard rules, on answers whose verdict is known |
 | `test_sets.py` | every row of the three lists: known keys, unique ids, a cell that fits its space group, and its own reference judged right |
 | `test_pipeline.py` | `run.py`, `evaluate.py` and `summarize.py` in a row, with a script in place of rugnux that writes an answer whose verdict is known; a run is not continued with another binary |
-| `test_numbers.py` | `anom.py`: a positive peak at selenium atoms put into made-up data, the same peak negative with F(+) and F(-) exchanged. `r1.py`: R1 = 0 and the right B on intensities calculated from the structure. A failed download leaves no result file |
+| `test_numbers.py` | `anom.py`: a positive peak at selenium atoms put into made-up data, the same peak negative with F(+) and F(-) exchanged. `r1.py`: R1 = 0 and the right B on intensities calculated from the structure. `rfree.py`: R-free = 0 with Servalcat on amplitudes calculated from the model, and a high one with the amplitudes displaced. A failed download leaves no result file |
 
-Not tested there: `rfree.py` beyond what `anom.py` and `r1.py` use of it (it needs REFMAC), the
-downloads, `verify.sh` beyond its syntax, and rugnux itself.
+Not tested there: the downloads, `verify.sh` beyond its syntax, and rugnux itself.
 
-Licence: GPL-3.0-only. `rfree.py` was adapted from `tools/battery/model_check.py` of the rugnux
-repository. REFMAC and ctruncate (CCP4) are run as programs; no code of them is here.
+Licence: Apache-2.0 (`LICENSE`), so that anyone can use it. `rfree.py` was adapted from
+`tools/battery/model_check.py` of the rugnux repository by its authors, who give it under this licence here.
+[Servalcat](https://github.com/keitaroyam/servalcat) (MPL-2.0) is run as a program and imported by `svr.py` in a process
+of its own; no code of it is here.
 
 `sets/structures/onitroaniline.cif` is the supplementary CIF of M. Lutz and L. Kroon-Batenburg,
 "Accurate intensity integration in the twinned γ-form of o-nitroaniline" (2022), IUCrData 7,

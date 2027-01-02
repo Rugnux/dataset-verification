@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 # One verification, all steps in order. The Gitea job and the Slurm job both call this.
 #
 #   verify.sh RUGNUX SETS DATA OUT
@@ -9,9 +9,9 @@
 #   DATA    the directory the inputs of that set list are relative to
 #   OUT     the run directory; the same command again continues an interrupted run
 #
-# Needs python3 with gemmi and numpy ($PYTHON names another python), refmac5 and ctruncate on the
-# PATH. $CACHE: directory for files of the RCSB (default: pdb_cache beside OUT). $JOBS: REFMAC
-# runs at once (default 8). $RELEASES: where the release archives are.
+# Needs python3 with the packages of requirements.txt ($PYTHON names another python, that of a venv
+# for one), and curl. $CACHE: directory for files of the RCSB (default: pdb_cache beside OUT).
+# $JOBS: sets at once in step 2 (default 8). $RELEASES: where the release archives are.
 set -euo pipefail
 rugnux=$1 sets=$2 data=$3 out=$4
 here=$(dirname "$(readlink -f "$0")")

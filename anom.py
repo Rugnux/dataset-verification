@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Step 2 for the anomalous signal: the anomalous difference map at the deposited model's heavy atoms.
 
   anom.py RUN --cache DIR [--jobs J]

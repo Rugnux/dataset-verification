@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: GPL-3.0-only
-"""anom.py and r1.py on data calculated from a structure, so that the answer is known."""
+# SPDX-License-Identifier: Apache-2.0
+"""anom.py, r1.py and rfree.py's Servalcat on data calculated from a structure, so that the answer is known."""
 import gzip
 import os
 import sys
@@ -60,6 +60,26 @@ class Anomalous(unittest.TestCase):
                 peak.append(result["anomalous_peak"])
         self.assertGreater(peak[0], 10)              # the selenium atoms stand far out of the map
         self.assertEqual(peak[1], -peak[0])          # F(+) and F(-) exchanged: the same peak, negative
+
+
+class RFree(unittest.TestCase):
+    def test_amplitudes_of_the_model_itself(self):
+        st = model(carbons=True)
+        hkl = gemmi.make_miller_array(st.cell, st.find_spacegroup(), 2.5)
+        f = abs(structure_factors(st, hkl)) * 3 * np.exp(-5 / (4 * st.cell.calculate_d_array(hkl) ** 2))      # some scale, and B = 5 A^2
+        free = (np.arange(len(hkl)) % 10 != 0).astype(float)                    # 0 = free: every tenth
+        with tempfile.TemporaryDirectory() as wd:
+            rfree.write_model(st, wd)
+
+            def check(amplitudes):
+                write_mtz(os.path.join(wd, "ours.mtz"), "P 21 21 21", st.cell.parameters, hkl,
+                          {"F": ("F", amplitudes), "SIGF": ("Q", 0.05 * amplitudes), "FreeR_flag": ("I", free)})
+                return rfree.servalcat_rfree(wd, "ours", "ours.mtz", "model.cif", 2.5, False)
+
+            r, fractions = check(f)
+            self.assertLess(r, 0.001)
+            self.assertIsNone(fractions)                                        # no twin fractions without the twin option
+            self.assertGreater(check(np.roll(f, 1))[0], 0.3)                    # every amplitude at its neighbour's index
 
 
 class Download(unittest.TestCase):

@@ -3,7 +3,7 @@
 # rules from a tag of github.com/rugnux/dataset-verification, and the result is the job's artifact.
 #
 # The runner (label "verification") is on the machine with the data and needs, in its config.yaml:
-#   container.valid_volumes: the three paths below;  runner.timeout: 24h
+#   container.valid_volumes: the two paths below;  runner.timeout: 24h
 name: verify
 on:
   workflow_dispatch:
@@ -31,14 +31,12 @@ jobs:
       volumes:
         - /data/verification:/data:ro           # open/, inhouse/, heldout/
         - /data/verification-cache:/cache       # files of the RCSB
-        - /opt/xtal:/opt/xtal:ro                # CCP4
     steps:
       - name: Verify
         shell: bash
         run: |
           git clone https://github.com/rugnux/dataset-verification && git -C dataset-verification checkout ${{ inputs.harness }}
           python3.12 -m venv venv && venv/bin/pip install -q -r dataset-verification/requirements.txt
-          source /opt/xtal/ccp4-9/bin/ccp4.setup-sh
           PYTHON=venv/bin/python CACHE=/cache dataset-verification/verify.sh \
               ${{ inputs.rugnux }} ${{ inputs.sets }} /data/${{ inputs.sets }} result
           rm -rf result/rugnux

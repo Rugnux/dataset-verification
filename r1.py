@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Step 2 for small molecules: R1 of the published structure against rugnux's intensities.
 
   r1.py RUN --cache DIR

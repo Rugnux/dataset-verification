@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Step 2: R-free of the deposited model against rugnux's data and against the depositors' data.
 
   rfree.py RUN --cache DIR [--jobs J]
@@ -16,20 +16,24 @@ no reference then, but it still compares one rugnux version with another: the re
 deposited files alone, so every version gets the same kind of number for a set.
 Both numbers are made the same way:
 
-  * the model is taken as deposited and is never refined: REFMAC's rigid-body mode with zero
-    cycles gives the R-factors after its bulk-solvent and overall anisotropic scaling;
+  * the model is taken as deposited, with its anisotropic B and its hydrogen atoms, and is never
+    refined: Servalcat (svr.py) gives the R-factors after a bulk-solvent and an overall
+    anisotropic scaling, and reads no restraint dictionary;
   * both use the depositors' free set, and only the reflections that both data sets have, down
     to the coarser of rugnux's resolution limit and the reference `dmin` of the set list;
   * both data sets are brought into the model's setting first: of all changes of basis that carry
     the data's lattice onto the model's, the one that agrees best with the model is taken (this
     covers another setting, another cell choice and an indexing ambiguity), and the data are then
     reduced with the model's space group;
-  * an entry that declares twinning is calculated with REFMAC's twin option, both data sets alike;
-  * where only intensities were deposited, ctruncate (French and Wilson) makes the amplitudes.
+  * an entry that declares twinning is calculated with Servalcat's twin option, both data sets
+    alike; `twin_fractions` and `twin_fractions_ref` are the fractions it found in each;
+  * where only intensities were deposited, `servalcat fw` (French and Wilson) makes the amplitudes.
 
-Needs refmac5 and ctruncate (CCP4) on the PATH, and files.rcsb.org for entries not yet in the
-cache. A finished rfree.json is not calculated again. A set whose model or structure factors
-could not be downloaded gets no rfree.json and is tried again by the next call. Adapted from
+Needs Servalcat in the python that runs this (requirements.txt; it is started with that python,
+not looked for on the PATH), and files.rcsb.org for entries not yet in the cache. No CCP4.
+R-free values made with REFMAC (this script before Servalcat) cannot be compared with these.
+A finished rfree.json is not calculated again. A set whose model or structure factors could not
+be downloaded gets no rfree.json and is tried again by the next call. Adapted from
 tools/battery/model_check.py of the rugnux repository.
 """
 import argparse
@@ -41,13 +45,15 @@ import re
 import resource
 import shutil
 import subprocess
+import sys
 import tempfile
 
 import gemmi
 import numpy as np
 
 RCSB = "https://files.rcsb.org/download/"
-MAX_ATOMS = 200000          # REFMAC's time grows with atoms x reflections
+MAX_ATOMS = 200000          # time and memory grow with the model: 120000 atoms take a minute and 4 GB
+HERE = os.path.dirname(os.path.abspath(__file__))
 CELL_TOL, ANGLE_TOL = 0.05, 3.0    # which lattices count as the model's; loose, the agreement with the model decides
 MEMORY_GB = 32              # for one set: a damaged file must not take the machine
 
@@ -191,7 +197,7 @@ def in_model_setting(mtz, fc_hkl, fc, cell_m, sg_m, d_lo, d_hi):
     return best[1], best[2]
 
 
-# ---------------------------------------------------------------- files for REFMAC
+# ---------------------------------------------------------------- files for Servalcat
 
 def make_mtz(hkl, f, sigf, free, cell, sg, labels=("F", "SIGF"), kinds=("F", "Q")):
     mtz = gemmi.Mtz(with_base=True)
@@ -213,21 +219,16 @@ def read_model(path):
 
 
 def write_model(st, wd):
-    """The model in a form REFMAC reads."""
+    """The model as deposited, but for atoms of unknown element."""
     st = st.clone()
     st.setup_entities()
-    for chain in st[0]:              # an atom of unknown element (UNX) stops REFMAC and scatters nothing
+    for chain in st[0]:              # an atom of unknown element (UNX) scatters nothing
         for res in chain:
             for k in reversed(range(len(res))):
                 if res[k].element == gemmi.Element("X"):
                     del res[k]
     st.remove_empty_chains()
-    # mmCIF, as the PDB distributes it. Isotropic B only: REFMAC refuses the anisotropic records
-    # as gemmi writes them; over the 35 open sets that have them this moves R-free by 0.001 at most.
-    for chain in st[0]:
-        for res in chain:
-            for atom in res:
-                atom.aniso = gemmi.SMat33f(0, 0, 0, 0, 0, 0)
+    # mmCIF, as the PDB distributes it
     st.make_mmcif_document().write_file(os.path.join(wd, "model.cif"))
     return "model.cif"
 
@@ -236,7 +237,7 @@ def depositors_data(path, cell_m, sg_m, wd):
     """The first reflection block of the entry's structure-factor file as an MTZ (F, SIGF,
     FreeR_flag with 0 = free) in the model's cell and space group.
     Amplitudes: F_meas, else the mean of F(+) and F(-); else intensities (I, else the mean of I(+)
-    and I(-)) through ctruncate. Free set: _refln.status "f" (then only "o" and "f" reflections
+    and I(-)) through `servalcat fw`. Free set: _refln.status "f" (then only "o" and "f" reflections
     are used), also where pdbx_r_free_flag holds classes; else _refln.pdbx_r_free_flag, where the
     free value is 0 if the flag takes more than two values (CCP4) and the rarer one if two."""
     block = gemmi.as_refln_blocks(gemmi.cif.read(path))[0]
@@ -277,25 +278,26 @@ def depositors_data(path, cell_m, sg_m, wd):
     if amplitudes:
         return make_mtz(hkl, f, s, free, cell_m, sg_m)
     make_mtz(hkl, f, s, free, cell_m, sg_m, ("I", "SIGI"), ("J", "Q")).write_to_file(os.path.join(wd, "deposited_i.mtz"))
-    with open(os.path.join(wd, "ctruncate.log"), "w") as log:
-        subprocess.run(["ctruncate", "-hklin", "deposited_i.mtz", "-hklout", "deposited_fw.mtz", "-colin", "/*/*/[I,SIGI]",
-                        "-freein", "/*/*/[FreeR_flag]"], stdout=log, stderr=log, cwd=wd)
-    return gemmi.read_mtz_file(os.path.join(wd, "deposited_fw.mtz"))
+    with open(os.path.join(wd, "fw.log"), "w") as log:
+        subprocess.run([sys.executable, "-m", "servalcat", "fw", "--hklin", "deposited_i.mtz", "--labin", "I,SIGI,FreeR_flag",
+                        "-o", "deposited_fw"], stdout=log, stderr=log, cwd=wd)
+    mtz = gemmi.read_mtz_file(os.path.join(wd, "deposited_fw.mtz"))
+    mtz.column_with_label("FREE").label = "FreeR_flag"
+    return mtz
 
 
-def refmac_rfree(wd, name, mtz, model, d_min, twin):
-    """R-free of the model as it is: rigid-body mode with zero cycles, so nothing moves and no
-    restraint dictionary is read."""
-    keywords = ("labin FP=F SIGFP=SIGF FREE=FreeR_flag\nrefi type rigid\nrigid ncycle 0\n"
-                + ("twin\n" if twin else "") + f"reso 999 {d_min:.3f}\nend\n")
+def servalcat_rfree(wd, name, mtz, model, d_min, twin):
+    """R-free of the model as it is, and the twin fractions (None without `twin`): svr.py, in a
+    process of its own because Servalcat's gemmi and ours cannot share one."""
     with open(os.path.join(wd, name + ".log"), "w") as log:
-        # the model by its full path: REFMAC looks for a bare *.cif name in CCP4's own data directory
-        subprocess.run(["refmac5", "hklin", mtz, "xyzin", os.path.join(wd, model), "hklout", name + "_out.mtz", "xyzout", name + "_out.cif"],
-                       input=keywords.encode(), stdout=log, stderr=log, cwd=wd, timeout=3600)
-    found = re.search(r"^Free R factor\s+=\s+([\d.]+)", open(os.path.join(wd, name + ".log"), errors="replace").read(), re.M)
+        subprocess.run([sys.executable, os.path.join(HERE, "svr.py"), mtz, model, f"{d_min:.3f}"] + ["twin"] * twin,
+                       stdout=log, stderr=log, cwd=wd, timeout=3600)
+    with open(os.path.join(wd, name + ".log"), errors="replace") as log:
+        found = re.search(r"^RESULT (.*)", log.read(), re.M)
     if not found:
-        raise RuntimeError(f"REFMAC gave no R-free: see rfree_{name}.log")
-    return float(found.group(1))
+        raise RuntimeError(f"Servalcat gave no R-free: see rfree_{name}.log")
+    result = json.loads(found.group(1))
+    return result["rfree"], result.get("twin_fractions")
 
 
 # ---------------------------------------------------------------- one set
@@ -317,6 +319,7 @@ def check(mtz_path, pdb, d_min_ref, cache, wd):
     operators = gemmi.cif.read(model_path).sole_block().find_values("_pdbx_reflns_twin.operator")
     twin = any(gemmi.cif.as_string(op).replace(" ", "").lower() != "h,k,l" for op in operators)
     result = {"rfree": None, "rfree_ref": None, "d_min_used": round(d_min, 3), "twin": twin}
+    fractions_ref = None
     try:
         theirs = depositors_data(deposited_path, cell_m, sg_m, wd)
         _, ref = in_model_setting(theirs, fc_hkl, fc, cell_m, sg_m, d_lo, d_hi)
@@ -330,8 +333,10 @@ def check(mtz_path, pdb, d_min_ref, cache, wd):
         _, i, j = np.intersect1d(hkl_key(hkl), hkl_key(ref[0]), return_indices=True)     # the common reflections
         make_mtz(hkl[i], f[i], s[i], ref[3][j], cell_m, sg_m).write_to_file(os.path.join(wd, "ours.mtz"))
         make_mtz(*(x[j] for x in ref), cell_m, sg_m).write_to_file(os.path.join(wd, "deposited.mtz"))
-        result["rfree_ref"] = refmac_rfree(wd, "deposited", "deposited.mtz", model, d_min, twin)
-    result["rfree"] = refmac_rfree(wd, "ours", "ours.mtz", model, d_min, twin)
+        result["rfree_ref"], fractions_ref = servalcat_rfree(wd, "deposited", "deposited.mtz", model, d_min, twin)
+    result["rfree"], fractions = servalcat_rfree(wd, "ours", "ours.mtz", model, d_min, twin)
+    if twin:
+        result["twin_fractions"], result["twin_fractions_ref"] = fractions, fractions_ref
     return result
 
 
@@ -344,7 +349,7 @@ def one(set_dir, pdb, d_min_ref, cache):
             return False
         except Exception as ex:
             result = {"error": f"{type(ex).__name__}: {ex}"}
-        for name in ("ours.log", "deposited.log"):       # REFMAC's logs are kept
+        for name in ("ours.log", "deposited.log"):       # Servalcat's logs are kept
             if os.path.exists(os.path.join(wd, name)):
                 shutil.copy(os.path.join(wd, name), os.path.join(set_dir, "rfree_" + name))
     with open(os.path.join(set_dir, "rfree.json"), "w") as f:
